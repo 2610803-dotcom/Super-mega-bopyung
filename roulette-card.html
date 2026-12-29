@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>룰렛 카드</title>
+<meta name="claude:search" content="혼자 하는 턴제 카드 게임. 상대가 내는 조건에 맞는 숫자 카드를 내면 룰렛 확률이 조금씩 올라가고, 턴이 끝날 때마다 그 확률로 룰렛이 돌아간다. 룰렛이 맞으면 이긴다. 1~9 숫자 카드 18장과 도박 카드 2장으로 이루어진 20장 덱을 쓰며, 초록색 테이블 위에 흰 카드를 내는 모습이다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* 레이아웃: 초록 테이블 위에 상대의 요구와 룰렛이 위쪽, 내 손패가 아래쪽. 장식은 최소한으로. */
+:root{
+  --table:#27493d; --table-deep:#1d382f; --paper:#fbfaf5; --ink:#22211d;
+  --text:#f2eee2; --soft:#b9c7bf; --red:#c8382e; --red-deep:#8e2a22;
+  --font:"Noto Sans KR",system-ui,-apple-system,sans-serif;
+  color-scheme:dark;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--table);color:var(--text);font-family:var(--font);line-height:1.6;min-height:100%}
+button{font:inherit;color:inherit}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.wrap{max-width:760px;margin:0 auto;padding:22px 16px 56px;display:flex;flex-direction:column;gap:26px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 18px}
+.head h1{margin:0;font-size:22px;font-weight:700}
+.status{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--soft)}
+.status b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums;margin-left:3px}
+</style>
+<header class="head">
+  <h1>룰렛 카드</h1>
+  <div class="status">
+    <span>토큰<b id="s-token">5</b></span>
+    <span>턴<b id="s-turn">1</b></span>
+    <span>덱<b id="s-deck">15</b></span>
+    <span>손패<b id="s-hand">5</b></span>
+  </div>
+</header>
+
+<style>
+.stage{display:flex;gap:28px;align-items:center;justify-content:space-between}
+@media (max-width:600px){.stage{flex-direction:column-reverse;align-items:stretch}}
+.talk{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.cond{font-size:clamp(26px,5.5vw,36px);font-weight:700;line-height:1.3;margin:0;text-wrap:balance}
+.cond em{font-style:normal;border-bottom:3px solid var(--red);padding-bottom:1px}
+.hint{font-size:14px;color:var(--soft);margin:0}
+.result{min-height:26px;font-size:15px;margin:2px 0 0}
+.result.bad{color:#ffb4a8}
+.debuff{font-size:14px;color:#ffb4a8;min-height:22px;margin:0}
+.btn{align-self:flex-start;background:transparent;border:1px solid rgba(242,238,226,.45);border-radius:6px;padding:8px 16px;cursor:pointer;font-size:15px}
+.btn:hover:not(:disabled){background:rgba(242,238,226,.1)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.solid{background:var(--paper);color:var(--ink);border-color:var(--paper);font-weight:700}
+.btn.solid:hover{background:#fff}
+
+.wheelwrap{position:relative;width:200px;height:200px;flex:none;cursor:pointer;align-self:center}
+.wheel{position:absolute;inset:0;border-radius:50%;border:4px solid var(--paper);transition:transform 4s cubic-bezier(.25,.5,.2,1)}
+.hub{position:absolute;inset:60px;border-radius:50%;background:var(--table-deep);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.hub b{font-size:30px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.hub span{font-size:12px;color:var(--soft)}
+.pointer{position:absolute;left:50%;top:-10px;margin-left:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:16px solid var(--paper);z-index:2}
+</style>
+<section class="stage">
+  <div class="talk">
+    <p class="cond" id="cond">-</p>
+    <p class="hint">성공 시 룰렛 확률 +1~5%. 실패 시 카드 1장 손실 또는 확률 -30%. 가끔 카드 2장이 잠김.</p>
+    <p class="debuff" id="debuff"></p>
+    <p class="result" id="result">카드를 1장 낼 것.</p>
+    <button class="btn" id="pass" type="button">넘기기</button>
+  </div>
+  <div class="wheelwrap" title="회전 중 클릭하면 결과를 바로 확인할 수 있음">
+    <div class="pointer"></div>
+    <div class="wheel" id="wheel"></div>
+    <div class="hub"><b id="prob">0%</b><span>룰렛 확률</span></div>
+  </div>
+</section>
+
+<style>
+.hand{display:flex;flex-wrap:wrap;gap:10px;min-height:126px}
+.card{position:relative;width:80px;height:116px;border-radius:8px;border:0;background:var(--paper);color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:0 2px 0 rgba(0,0,0,.28);transition:transform .12s}
+.card:hover:not(:disabled){transform:translateY(-6px)}
+.card .num{font-size:46px;font-weight:700;line-height:1}
+.card .c{position:absolute;font-size:13px;font-weight:700;line-height:1}
+.card .c.tl{top:7px;left:9px}.card .c.br{bottom:7px;right:9px;transform:rotate(180deg)}
+.card.util{background:var(--red-deep);color:var(--text);flex-direction:column;gap:6px;text-align:center}
+.card.util .num{font-size:20px}
+.card.util small{font-size:12px;line-height:1.35;padding:0 6px;color:#f3d9d4}
+.card:disabled{opacity:.45;cursor:default}
+.card .lock{position:absolute;bottom:7px;left:0;right:0;text-align:center;font-size:12px;font-weight:700;color:var(--red)}
+.empty{color:var(--soft);font-size:14px;align-self:center}
+.handlabel{font-size:14px;color:var(--soft);margin:0 0 10px}
+</style>
+<section>
+  <p class="handlabel">내 손패</p>
+  <div class="hand" id="hand"></div>
+</section>
+
+<style>
+.more{display:flex;flex-direction:column;gap:10px}
+details{font-size:14px;color:var(--soft)}
+summary{cursor:pointer;color:var(--text)}
+details ul,details ol{margin:10px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+details ol{list-style:none;padding-left:0;max-height:220px;overflow:auto}
+details ol li:first-child{color:var(--text)}
+</style>
+<section class="more">
+  <details>
+    <summary>게임 방법</summary>
+    <ul>
+      <li>덱 20장 구성: 숫자 카드 1~9 각 2장, 도박 카드 2장. 시작 시 5장 지급.</li>
+      <li>매 턴 상대가 조건을 제시함. 조건에 맞는 카드를 내면 룰렛 확률 상승.</li>
+      <li>턴 종료 시 누적된 확률로 룰렛 발동. 적중하면 즉시 승리.</li>
+      <li>조건에 맞지 않는 카드를 내면 카드 1장 손실 또는 확률 -30%.</li>
+      <li>도박 카드는 언제든 사용 가능하며 조건 충족으로 처리함.</li>
+      <li>낼 수 있는 카드가 없으면 넘겨야 함. 카드·확률·토큰 중 하나를 잃고 카드 1장 드로우.</li>
+      <li>카드와 덱이 모두 소진되면 패배. 승리 시 토큰 +2, 패배 시 -2. 시작 토큰 5개.</li>
+      <li>턴이 지날수록 조건 난이도 상승.</li>
+    </ul>
+  </details>
+  <details>
+    <summary>지난 기록</summary>
+    <ol id="log"></ol>
+  </details>
+</section>
+
+<style>
+.over{position:fixed;inset:0;background:rgba(10,18,15,.8);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.over.show{display:flex}
+.over .box{background:var(--paper);color:var(--ink);border-radius:10px;padding:28px 26px;max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px}
+.over h2{margin:0;font-size:28px;font-weight:700}
+.over p{margin:0;font-size:15px;color:#55534b}
+.over .btn{align-self:stretch;text-align:center;background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:700;padding:10px}
+.over .btn:hover:not(:disabled){background:#3a3932}
+</style>
+<div class="over" id="over"><div class="box">
+  <h2 id="o-title">승리</h2><p id="o-text"></p>
+  <button class="btn" id="o-btn" type="button">다음 판</button>
+</div></div>
+
+</div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var tokens=5, S=null, rot=0;
+
+function rnd(a,b){return a+Math.floor(Math.random()*(b-a+1))}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t}return a}
+function newDeck(){
+  var d=[],id=0,v;
+  for(v=1;v<=9;v++){d.push({id:id++,t:'n',v:v});d.push({id:id++,t:'n',v:v})}
+  d.push({id:id++,t:'u',k:'burn'});d.push({id:id++,t:'u',k:'gamble'});
+  return shuffle(d);
+}
+/* 조건은 만족하는 숫자의 집합이다. 집합이 작을수록 어렵다. */
+var TIERS=[[],[],[],[]];
+(function(){
+  var defs=[
+    ['홀수',[1,3,5,7,9]],['짝수',[2,4,6,8]],['6 이상',[6,7,8,9]],['4 이하',[1,2,3,4]],['소수',[2,3,5,7]],
+    ['7 이상',[7,8,9]],['3 이하',[1,2,3]],['3의 배수',[3,6,9]],['제곱수(1, 4, 9)',[1,4,9]],
+    ['4에서 6 사이',[4,5,6]],['5 이상의 홀수',[5,7,9]],['4 이상의 짝수',[4,6,8]],
+    ['8 이상',[8,9]],['2 이하',[1,2]],['5나 6',[5,6]],['6 이상의 짝수',[6,8]],['1이나 9',[1,9]],
+    ['숫자 5',[5]],['숫자 9',[9]],['숫자 1',[1]]
+  ];
+  defs.forEach(function(d){
+    var set=d[1],tier=set.length>=4?0:set.length===3?1:set.length===2?2:3;
+    TIERS[tier].push({t:d[0],tier:tier,f:function(v){return set.indexOf(v)>=0}});
+  });
+})();
+function pickCond(turn){
+  var w=turn<=3?[.25,.5,.25,0]:turn<=8?[.05,.4,.45,.1]:[0,.25,.5,.25];
+  var r=Math.random(),t=0,acc=0;
+  for(t=0;t<4;t++){acc+=w[t];if(r<acc)break}
+  if(t>3)t=3;
+  while(!TIERS[t].length)t--;
+  return TIERS[t][rnd(0,TIERS[t].length-1)];
+}
+
+function log(m){S.log.unshift(m);if(S.log.length>40)S.log.pop()}
+function setResult(m,cls){var r=$('result');r.textContent=m;r.className='result '+(cls||'')}
+
+function startRound(){
+  var deck=newDeck();
+  S={deck:deck,hand:deck.splice(0,5),prob:0,turn:1,cond:null,pend:false,skipDraw:false,
+     lockLeft:0,lockFresh:false,locked:[],over:false,busy:false,log:[]};
+  log('새 판 시작. 손패 5장, 덱 15장.');
+  setResult('카드를 1장 낼 것.');
+  $('over').classList.remove('show');
+  beginTurn();
+}
+function beginTurn(){
+  if(S.pend){
+    if(S.deck.length){S.hand.push(S.deck.shift());log('카드 1장 드로우함.')}
+    else log('덱이 비어 드로우하지 못함.');
+    S.pend=false;
+  }
+  if(S.hand.length===0){endRound(false,'손패와 덱이 모두 소진됨.');return}
+  S.cond=pickCond(S.turn);
+  log(S.turn+'턴: '+S.cond.t+' 카드 요구함.');
+  render();
+}
+function satisfies(c){return c.t==='u'||S.cond.f(c.v)}
+function playable(){return S.hand.filter(function(c){return S.locked.indexOf(c.id)<0})}
+function canPass(){return !S.over&&!S.busy&&!playable().some(satisfies)}
+
+function loseRandom(withToken){
+  var opts=['prob'];
+  if(withToken)opts.push('token');
+  if(S.hand.length)opts.push('card');
+  var k=opts[rnd(0,opts.length-1)];
+  if(k==='card'){
+    var i=rnd(0,S.hand.length-1),c=S.hand.splice(i,1)[0];
+    S.locked=S.locked.filter(function(x){return x!==c.id});
+    return '손패의 '+(c.t==='n'?c.v+' 카드':'도박 카드')+' 소멸함';
+  }
+  if(k==='prob'){S.prob=Math.max(0,S.prob-30);return '룰렛 확률 -30%'}
+  tokens=Math.max(0,tokens-1);return '토큰 -1';
+}
+
+function play(id){
+  if(S.over||S.busy)return;
+  var idx=S.hand.findIndex(function(c){return c.id===id});
+  if(idx<0||S.locked.indexOf(id)>=0)return;
+  var c=S.hand.splice(idx,1)[0], msg;
+  if(c.t==='u'){
+    if(c.k==='burn'){
+      var gone=0;while(gone<3&&S.hand.length){var j=rnd(0,S.hand.length-1);S.locked=S.locked.filter(function(x){return x!==S.hand[j].id});S.hand.splice(j,1);gone++}
+      S.prob=Math.min(100,S.prob+30);
+      msg='손패 '+gone+'장 소멸, 룰렛 확률 +30%.';
+    }else{
+      if(Math.random()<.5){S.prob=Math.min(100,S.prob+45);msg='도박 성공. 룰렛 확률 +45%.'}
+      else{S.prob=Math.max(0,S.prob-15);msg='도박 실패. 룰렛 확률 -15%.'}
+    }
+    setResult(msg,'');log(msg);
+  }else if(S.cond.f(c.v)){
+    var g=rnd(1,5);S.prob=Math.min(100,S.prob+g);
+    msg=c.v+' 제출, 조건 충족. 룰렛 확률 +'+g+'%.';setResult(msg,'');log(msg);
+  }else{
+    var lost=loseRandom(false);
+    msg=c.v+' 제출, 조건 불충족. '+lost+'.';
+    if(Math.random()<.1&&S.hand.length){
+      var ids=shuffle(S.hand.slice()).slice(0,2).map(function(x){return x.id});
+      S.locked=ids;S.lockLeft=rnd(1,2);S.lockFresh=true;
+      msg+=' 카드 '+ids.length+'장 잠김('+S.lockLeft+'턴).';
+    }
+    setResult(msg,'bad');log(msg);
+  }
+  afterAction();
+}
+function pass(){
+  if(!canPass())return;
+  var lost=loseRandom(true);
+  var msg='낼 카드가 없어 넘김. '+lost+'.';
+  if(S.deck.length){S.hand.push(S.deck.shift());msg+=' 카드 1장 드로우함.'}
+  S.skipDraw=true;
+  setResult(msg,'bad');log(msg);
+  afterAction();
+}
+function afterAction(){
+  render();
+  if(tokens<=0){endRound(false,'토큰 소진됨.');return}
+  roulette();
+}
+function roulette(){
+  var p=S.prob;
+  if(p<=0){log('확률 0%, 룰렛 미발동.');finishTurn();return}
+  S.busy=true;render();
+  var hit=Math.random()*100<p, w=p*3.6, a;
+  a=hit?Math.random()*w:w+Math.random()*(360-w);
+  if(p>=100)a=Math.random()*359;
+  var delta=(((-a-rot)%360)+360)%360;
+  rot=rot+720+delta;
+  setResult('룰렛 회전 중. 확률 '+p+'%. 클릭 시 결과를 바로 확인.','');
+  $('wheel').style.transform='rotate('+rot+'deg)';
+  var settle=function(){
+    S.spin=null;
+    S.busy=false;
+    if(hit){log('룰렛 적중. (확률 '+p+'%)');endRound(true,'룰렛 적중. 확률 '+p+'%.')}
+    else{log('룰렛 빗나감. (확률 '+p+'%)');setResult('룰렛 빗나감. 확률 '+p+'%.','bad');finishTurn()}
+  };
+  S.spin={timer:setTimeout(settle,4300),settle:settle};
+}
+function skipSpin(){
+  if(!S||!S.spin)return;
+  var sp=S.spin;clearTimeout(sp.timer);
+  var w=$('wheel');w.style.transition='none';
+  w.style.transform='rotate('+rot+'deg)';
+  void w.offsetWidth;w.style.transition='';
+  sp.settle();
+}
+function finishTurn(){
+  if(S.lockLeft>0){
+    if(S.lockFresh)S.lockFresh=false;
+    else{S.lockLeft--;if(S.lockLeft===0)S.locked=[]}
+  }
+  S.turn++;S.pend=!S.skipDraw;S.skipDraw=false;
+  beginTurn();
+}
+function endRound(win,reason){
+  S.over=true;S.busy=false;
+  var t=$('o-title'),txt=$('o-text'),b=$('o-btn');
+  if(win){tokens+=2;t.textContent='승리';txt.textContent=reason+' 토큰 +2, 현재 '+tokens+'개.';b.textContent='다음 판'}
+  else{
+    tokens=Math.max(0,tokens-2);
+    if(tokens<=0){t.textContent='파산';txt.textContent=reason+' 처음부터 다시 시작 가능.';b.textContent='토큰 5개로 다시 시작'}
+    else{t.textContent='패배';txt.textContent=reason+' 토큰 -2, 현재 '+tokens+'개.';b.textContent='다시 하기'}
+  }
+  render();
+  $('over').classList.add('show');
+  $('o-btn').focus();
+}
+
+function render(){
+  $('s-token').textContent=tokens;
+  $('s-turn').textContent=S.turn;
+  $('s-deck').textContent=S.deck.length;
+  $('s-hand').textContent=S.hand.length;
+  $('prob').textContent=S.prob+'%';
+  var w=S.prob*3.6;
+  $('wheel').style.background='conic-gradient(from 0deg, var(--red) 0deg '+w+'deg, var(--table-deep) '+w+'deg 360deg)';
+  $('cond').innerHTML=S.cond?'<em>'+S.cond.t+'</em> 카드를 낼 것':'-';
+  $('debuff').textContent=S.lockLeft>0&&S.locked.length?'카드 '+S.locked.length+'장 잠김 ('+S.lockLeft+'턴 남음)':'';
+  var h=$('hand');h.innerHTML='';
+  if(!S.hand.length){var e=document.createElement('div');e.className='empty';e.textContent='손패 없음.';h.appendChild(e)}
+  S.hand.slice().sort(function(a,b){return (a.t==='u')-(b.t==='u')||(a.v||0)-(b.v||0)}).forEach(function(c){
+    var b=document.createElement('button');b.type='button';
+    var lk=S.locked.indexOf(c.id)>=0;
+    if(c.t==='n'){
+      b.className='card';
+      b.innerHTML='<span class="c tl">'+c.v+'</span><span class="num">'+c.v+'</span><span class="c br">'+c.v+'</span>';
+      b.setAttribute('aria-label','숫자 카드 '+c.v);
+    }else{
+      b.className='card util';
+      b.innerHTML='<span class="num">도박</span><small>'+(c.k==='burn'?'손패 3장 소멸<br>확률 +30%':'50% 확률<br>+45% 또는 -15%')+'</small>';
+      b.setAttribute('aria-label','도박 카드');
+    }
+    if(lk){b.insertAdjacentHTML('beforeend','<span class="lock">잠김</span>');}
+    b.disabled=lk||S.busy||S.over;
+    b.addEventListener('click',function(){play(c.id)});
+    h.appendChild(b);
+  });
+  var p=$('pass'),cp=canPass();p.disabled=!cp;p.textContent=cp?'낼 카드 없음, 넘기기':'넘기기';p.className='btn'+(cp?' solid':'');
+  $('log').innerHTML=S.log.map(function(m){return '<li>'+m.replace(/</g,'&lt;')+'</li>'}).join('');
+}
+$('pass').addEventListener('click',pass);
+document.querySelector('.wheelwrap').addEventListener('click',skipSpin);
+$('o-btn').addEventListener('click',function(){if(tokens<=0)tokens=5;startRound()});
+startRound();
+})();
+</script>
+</body>
+</html>
